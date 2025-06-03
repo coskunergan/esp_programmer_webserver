@@ -5,11 +5,27 @@
 #include <ESP8266mDNS.h>
 #include <ESPAsyncTCP.h>       // https://github.com/me-no-dev/ESPAsyncTCP
 #include <ESPAsyncWebServer.h> // https://github.com/me-no-dev/ESPAsyncWebServer
+
+#include <Arduino.h>
+#include <LiquidCrystalIO.h>
+
+// When using the I2C version, these two extra includes are always needed. Doing this reduces the memory slightly for
+// users that are not using I2C.
+#include <IoAbstractionWire.h>
+#include <Wire.h>
+
+// For most standard I2C backpacks one of the two helper functions below will create you a liquid crystal instance
+// that's ready configured for I2C. Important Note: this method assumes a PCF8574 running at 100Khz. If otherwise
+// use a custom configuration as you see in many other examples.
+
+// If your backpack is wired RS,RW,EN then use this version
+LiquidCrystalI2C_RS_EN(lcd, 0x27, false)
+//LiquidCrystalI2C_EN_RS(lcd, 0x27, false)
 #define FS SPIFFS
 
 AsyncWebServer server(80);
 
-#define MAX_FILES  250
+#define MAX_FILES  500
 
 //################  VERSION  ###########################################
 String Version = "1.2";
@@ -33,6 +49,12 @@ void setup()
     Serial.begin(115200);
     while(!Serial);
     Serial.println(__FILE__);
+    Wire.begin();
+    lcd.begin(16, 2);
+    lcd.configureBacklightPin(3);
+    lcd.backlight();   
+    lcd.print("hello over i2c!"); 
+    lcd.setCursor(1, 1);
     WiFi.mode(WIFI_STA);
     WiFi.begin(ssid, password);
     if(WiFi.waitForConnectResult() != WL_CONNECTED)
@@ -42,6 +64,7 @@ void setup()
         delay(500);
         WiFi.begin(ssid, password);
     }
+    lcd.print(WiFi.localIP().toString()); 
     Serial.println("IP Address: " + WiFi.localIP().toString());
     if(WiFi.scanComplete() == -2) WiFi.scanNetworks(true);  // Complete an initial scan for WiFi networks
     if(!StartMDNSservice(ServerName))
@@ -183,49 +206,40 @@ void setup()
     Directory();
 }
 
-//#############################################################################################
-
 void loop()
-{
-    if(Serial.available())
-    {
-        String filename = Serial.readStringUntil('\n');
-        filename.trim();
-        if(filename.length() > 0)
-        {
-            Serial.println("Received filename: " + filename);
-            streamFileToSerial(filename);
-        }
+{   
+  if (Serial.available()) {
+    String filename = Serial.readStringUntil('\n');
+    filename.trim();
+    if (filename.length() > 0) {
+      Serial.println("Received filename: " + filename);
+      streamFileToSerial(filename);
     }
+  }
 }
 
 //#############################################################################################
 
-void streamFileToSerial(String filename)
-{
-    start = millis();
-    if(!filename.startsWith("/")) filename = "/" + filename;
-
-    File file = FS.open(filename, "r");
-    if(!file)
-    {
-        Serial.println("Error: File " + filename + " not found!");
-        return;
-    }
-
-    Serial.println("Streaming file: " + filename);
-    // Dosya içeriğini seri porta raw (ham) olarak yazdır
-    uint8_t buffer[256];
-    while(file.available())
-    {
-        size_t bytesRead = file.readBytes((char *)buffer, sizeof(buffer));
-        Serial.write(buffer, bytesRead);
-    }
-    file.close();
-
-    downloadsize = GetFileSize(filename);
-    downloadtime = millis() - start;
-    //Serial.println("Streaming completed. Size: " + String(downloadsize) + " bytes, Time: " + String(downloadtime) + " ms");
+void streamFileToSerial(String filename) {
+  start = millis();
+  if (!filename.startsWith("/")) filename = "/" + filename;
+  
+  File file = FS.open(filename, "r");
+  if (!file) {
+    Serial.println("Error: File " + filename + " not found!");
+    return;
+  }
+  
+  uint8_t buffer[256];
+  while (file.available()) {
+    size_t bytesRead = file.readBytes((char*)buffer, sizeof(buffer));
+    Serial.write(buffer, bytesRead);
+  }
+  file.close();
+  
+  downloadsize = GetFileSize(filename);
+  downloadtime = millis() - start;
+  //Serial.println("Streaming completed. Size: " + String(downloadsize) + " bytes, Time: " + String(downloadtime) + " ms");
 }
 
 //#############################################################################################
@@ -867,7 +881,7 @@ String HTML_Header()
     page += "</head>";
     page += "<body>";
     page += "<div class='topnav'>";
-    page += "<a href='/'>Home</a>";
+    page += "<a href='/'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Home</a>";
     page += "<a href='/dir'>Directory</a>";
     page += "<a href='/upload'>Upload</a>";
     page += "<a href='/download'>Download</a>";
@@ -876,7 +890,7 @@ String HTML_Header()
     page += "<a href='/rename'>Rename</a>";
     page += "<a href='/system'>Status</a>";
     page += "<a href='/format'>Format FS</a>"; // normalde kapalı
-    page += "<a href='/logout'>[Log-out]</a>";
+    page += "<a href='/logout'>[ Log-out ]&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</a>";
     page += "</div>";
     return page;
 }
