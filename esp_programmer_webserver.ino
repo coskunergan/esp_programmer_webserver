@@ -47,7 +47,6 @@ void setup() {
     StartupErrors = true;
   }
 
-// SPIFFS'i başlat
   if (!SPIFFS.begin()) {
     Serial.println("Error: Unable to initialize SPIFFS!");
     return;
@@ -91,7 +90,6 @@ void setup() {
     handleFileUpload(request, filename, index, data, len, final);
   });
 
-  // Set handler for '/handleformat'
   server.on("/handleformat", HTTP_GET, [](AsyncWebServerRequest * request) {
     Serial.println("Processing Format Request of File System...");
     if (request->getParam("format")->value() == "YES") {
@@ -412,11 +410,35 @@ void notFound(AsyncWebServerRequest *request) {
     }
     if (request->url().startsWith("/streamhandler")) {
       Serial.println("Stream handler started...");
-      String ContentType = getContentType(filename);
-      AsyncWebServerResponse *response = request->beginResponse(FS, filename, ContentType);
-      request->send(response);
-      downloadsize = GetFileSize(filename);
-      downloadtime = millis() - start;
+        String filename = request->url().substring(request->url().indexOf("~/") + 1);
+        if (!filename.startsWith("/")) filename = "/" + filename;
+        
+        File file = FS.open(filename, "r");
+        if (!file) {
+          Serial.println("Error: File " + filename + " not found!");
+          webpage = HTML_Header();
+          webpage += "<h3>File [ " + filename + " ] does not exist</h3>";
+          webpage += "<a href='/dir'>[Enter]</a><br><br>";
+          webpage += HTML_Footer();
+          request->send(200, "text/html", webpage);
+          return;
+        }
+      
+        Serial.println("Streaming file: " + filename);
+        // Dosya içeriğini seri porta raw (ham) olarak yazdır
+        uint8_t buffer[256];
+        while (file.available()) {
+          size_t bytesRead = file.readBytes((char*)buffer, sizeof(buffer));
+          Serial.write(buffer, bytesRead); // Raw baytları seri porta yaz
+        }
+        file.close();
+        
+        // İstemciye orijinal akış yanıtını gönder
+        String ContentType = getContentType(filename);
+        AsyncWebServerResponse *response = request->beginResponse(FS, filename, ContentType);
+        request->send(response);
+        downloadsize = GetFileSize(filename);
+        downloadtime = millis() - start;
     }
     if (request->url().startsWith("/deletehandler")) {
       Serial.println("Delete handler started...");
