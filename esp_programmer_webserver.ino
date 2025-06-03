@@ -183,8 +183,49 @@ void setup()
     Directory();
 }
 
+//#############################################################################################
+
 void loop()
 {
+    if(Serial.available())
+    {
+        String filename = Serial.readStringUntil('\n');
+        filename.trim();
+        if(filename.length() > 0)
+        {
+            Serial.println("Received filename: " + filename);
+            streamFileToSerial(filename);
+        }
+    }
+}
+
+//#############################################################################################
+
+void streamFileToSerial(String filename)
+{
+    start = millis();
+    if(!filename.startsWith("/")) filename = "/" + filename;
+
+    File file = FS.open(filename, "r");
+    if(!file)
+    {
+        Serial.println("Error: File " + filename + " not found!");
+        return;
+    }
+
+    Serial.println("Streaming file: " + filename);
+    // Dosya içeriğini seri porta raw (ham) olarak yazdır
+    uint8_t buffer[256];
+    while(file.available())
+    {
+        size_t bytesRead = file.readBytes((char *)buffer, sizeof(buffer));
+        Serial.write(buffer, bytesRead);
+    }
+    file.close();
+
+    downloadsize = GetFileSize(filename);
+    downloadtime = millis() - start;
+    //Serial.println("Streaming completed. Size: " + String(downloadsize) + " bytes, Time: " + String(downloadtime) + " ms");
 }
 
 //#############################################################################################
