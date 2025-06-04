@@ -2,12 +2,11 @@
 #include "credentials.h"
 #include <FS.h>
 #include <ESP8266WiFi.h>
-#include <ESP8266mDNS.h>
 #include <ESPAsyncTCP.h>       // https://github.com/me-no-dev/ESPAsyncTCP
 #include <ESPAsyncWebServer.h> // https://github.com/me-no-dev/ESPAsyncWebServer
 
 #include <Arduino.h>
-#include <LiquidCrystalIO.h>
+#include <LiquidCrystalIO.h> // LiquidCrystalIO indirilecek IoAbstractionWire ile birlikte gelir https://docs.arduino.cc/libraries/liquidcrystalio/
 
 // When using the I2C version, these two extra includes are always needed. Doing this reduces the memory slightly for
 // users that are not using I2C.
@@ -39,39 +38,33 @@ typedef struct
     String crc32;
 } fileinfo;
 
-String webpage, MessageLine;
+String webpage, MessageLine, StreamFilename;
 fileinfo Filenames[MAX_FILES];
 bool StartupErrors = false;
 int start, downloadtime = 1, uploadtime = 1, downloadsize, uploadsize, uploadrate, numfiles;
+const unsigned long connectTimeout = 7000; // 7 saniye timeout
+const unsigned long reconnectInterval = 30000; // Bağlantı kontrol aralığı (30 saniye)
+const int maxAttempts = 3; // Maksimum deneme sayısı
+const unsigned long backoffDelay = 1000; // Başarısız denemeler arası gecikme
+enum WiFiStates { WF_IDLE, WF_CONNECTING, WF_CONNECTED, WF_FAILED };
+WiFiStates wifiState = WF_IDLE;
+unsigned long lastStateChange = 0;
+int connectAttempts = 0;
 
 void setup()
 {
     Serial.begin(115200);
     while(!Serial);
     Serial.println(__FILE__);
-    Wire.begin();
+    Wire.begin(12, 14); //see for pins https://en.wikipedia.org/wiki/NodeMCU
     lcd.begin(16, 2);
     lcd.configureBacklightPin(3);
     lcd.backlight();
-    lcd.print("hello over i2c!");
-    lcd.setCursor(1, 1);
+    lcd.print("Version: 1.0");
+
+    delay(500);
     WiFi.mode(WIFI_STA);
-    WiFi.begin(ssid, password);
-    if(WiFi.waitForConnectResult() != WL_CONNECTED)
-    {
-        Serial.printf("STA: Failed!\n");
-        WiFi.disconnect(false);
-        delay(500);
-        WiFi.begin(ssid, password);
-    }
-    lcd.print(WiFi.localIP().toString());
-    Serial.println("IP Address: " + WiFi.localIP().toString());
-    if(WiFi.scanComplete() == -2) WiFi.scanNetworks(true);  // Complete an initial scan for WiFi networks
-    if(!StartMDNSservice(ServerName))
-    {
-        Serial.println("Error starting mDNS Service...");
-        StartupErrors = true;
-    }
+    startWiFiConnection();
 
     if(!SPIFFS.begin())
     {
@@ -83,7 +76,7 @@ void setup()
     // ##################### HOMEPAGE HANDLER ###########################
     server.on("/", HTTP_GET, [](AsyncWebServerRequest * request)
     {
-        Serial.println("Home Page...");
+        //Serial.println("Home Page...");
 #ifdef AccessControl
         if(!request->authenticate(http_username, http_password))
             return request->requestAuthentication();
@@ -102,7 +95,7 @@ void setup()
     // ##################### DOWNLOAD HANDLER ##########################
     server.on("/download", HTTP_GET, [](AsyncWebServerRequest * request)
     {
-        Serial.println("Downloading file...");
+        //Serial.println("Downloading file...");
         Select_File_For_Function("[DOWNLOAD]", "downloadhandler");
         request->send(200, "text/html", webpage);
     });
@@ -110,7 +103,7 @@ void setup()
     // ##################### UPLOAD HANDLERS ###########################
     server.on("/upload", HTTP_GET, [](AsyncWebServerRequest * request)
     {
-        Serial.println("Uploading file...");
+        //Serial.println("Uploading file...");
         UploadFileSelect();
         request->send(200, "text/html", webpage);
     });
@@ -162,7 +155,7 @@ void setup()
     // ##################### DIR HANDLER ###############################
     server.on("/dir", HTTP_GET, [](AsyncWebServerRequest * request)
     {
-        Serial.println("File Directory...");
+        //Serial.println("File Directory...");
         Dir_func();
         request->send(200, "text/html", webpage);
     });
@@ -170,7 +163,7 @@ void setup()
     // ##################### DELETE HANDLER ############################
     server.on("/delete", HTTP_GET, [](AsyncWebServerRequest * request)
     {
-        Serial.println("Deleting file...");
+        //Serial.println("Deleting file...");
         Select_File_For_Function("[DELETE]", "deletehandler");
         request->send(200, "text/html", webpage);
     });
@@ -201,14 +194,18 @@ void setup()
 
     server.begin();
     if(!StartupErrors)
-        Serial.println("System started successfully...");
-    else
-        Serial.println("There were problems starting all services...");
-    Directory();
+        //Serial.println("System started successfully...");
+        //else
+        //Serial.println("There were problems starting all services...");
+        Directory();
+
+    lcd.setCursor(0, 0);
+    lcd.print("Ready.      ");
 }
 
 void loop()
 {
+    handleWiFi();
     if(Serial.available())
     {
         String filename = Serial.readStringUntil('\n');
@@ -216,8 +213,102 @@ void loop()
         if(filename.length() > 0)
         {
             Serial.println("Received filename: " + filename);
-            streamFileToSerial(filename);
+            StreamFilename = filename;
         }
+    }
+    if(StreamFilename != "")
+    {
+        streamFileToSerial(StreamFilename);
+        StreamFilename = "";
+    }
+}
+
+//#############################################################################################
+
+void startWiFiConnection()
+{
+
+    WiFi.begin(ssid, password);
+    wifiState = WF_CONNECTING;
+    lastStateChange = millis();
+    connectAttempts++;
+    lcd.setCursor(0, 1);
+    lcd.printf("Conn: [ %d/%d ]   ", maxAttempts, connectAttempts);
+    //Serial.print("WiFi'ye bağlanılıyor (Deneme: ");
+    //Serial.print(connectAttempts);
+    //Serial.println(")");
+}
+
+//#############################################################################################
+
+void handleWiFi()
+{
+    switch(wifiState)
+    {
+        case WF_IDLE:
+            if(millis() - lastStateChange >= reconnectInterval)
+            {
+                if(WiFi.status() != WL_CONNECTED)
+                {
+                    //Serial.println("WiFi bağlantısı kesildi, yeniden bağlanılıyor...");
+                    startWiFiConnection();
+                }
+                else
+                {
+                    lastStateChange = millis();
+                }
+            }
+            break;
+
+        case WF_CONNECTING:
+            if(WiFi.status() == WL_CONNECTED)
+            {
+                wifiState = WF_CONNECTED;
+                connectAttempts = 0; // Deneme sayısını sıfırla
+                lcd.setCursor(0, 1);
+                lcd.print("                ");
+                lcd.setCursor(0, 1);
+                lcd.print(WiFi.localIP().toString());
+                //Serial.printf("IP Address: %s\n", WiFi.localIP().toString().c_str());
+            }
+            else if(millis() - lastStateChange >= connectTimeout)
+            {
+                //Serial.println("Bağlantı başarısız!");
+                WiFi.disconnect(false);
+                if(connectAttempts >= maxAttempts)
+                {
+                    wifiState = WF_FAILED;
+                    lcd.setCursor(0, 1);
+                    lcd.printf("Wait for %ds    ", reconnectInterval / 1000);
+                    lastStateChange = millis();
+                    //Serial.println("Maksimum deneme sayısına ulaşıldı, bekleniyor...");
+                }
+                else
+                {
+                    wifiState = WF_IDLE;
+                    lastStateChange = millis();
+                    //Serial.printf("Tekrar denemeden önce %lu ms bekleniyor...\n", backoffDelay);
+                }
+            }
+            break;
+
+        case WF_CONNECTED:
+            if(WiFi.status() != WL_CONNECTED)
+            {
+                //Serial.println("WiFi bağlantısı kesildi!");
+                wifiState = WF_IDLE;
+                lastStateChange = millis();
+            }
+            break;
+
+        case WF_FAILED:
+            if(millis() - lastStateChange >= backoffDelay)
+            {
+                wifiState = WF_IDLE;
+                connectAttempts = 0;
+                //Serial.println("Yeniden bağlantı denemesi başlatılıyor...");
+            }
+            break;
     }
 }
 
@@ -225,7 +316,6 @@ void loop()
 
 void streamFileToSerial(String filename)
 {
-    start = millis();
     if(!filename.startsWith("/")) filename = "/" + filename;
 
     File file = FS.open(filename, "r");
@@ -242,10 +332,6 @@ void streamFileToSerial(String filename)
         Serial.write(buffer, bytesRead);
     }
     file.close();
-
-    downloadsize = GetFileSize(filename);
-    downloadtime = millis() - start;
-    //Serial.println("Streaming completed. Size: " + String(downloadsize) + " bytes, Time: " + String(downloadtime) + " ms");
 }
 
 //#############################################################################################
@@ -384,7 +470,7 @@ void Dir_func()
 void Directory()
 {
     numfiles = 0;
-    Serial.println("SPIFFS Dizinini Tarıyor ve CRC Hesaplıyor...");
+    //Serial.println("SPIFFS Dizinini Tarıyor ve CRC Hesaplıyor...");
 
     Dir dir = SPIFFS.openDir("/");
 
@@ -407,7 +493,7 @@ void Directory()
         }
         numfiles++;
     }
-    Serial.printf("Toplam %d dosya bulundu.\n", numfiles);
+    //Serial.printf("Toplam %d dosya bulundu.\n", numfiles);
 }
 
 
@@ -576,7 +662,7 @@ void notFound(AsyncWebServerRequest *request)
         start = millis();
         if(request->url().startsWith("/downloadhandler"))
         {
-            Serial.println("Download handler started...");
+            //Serial.println("Download handler started...");
             MessageLine = "";
             File file = FS.open(filename, "r");
             String contentType = getContentType("download");
@@ -592,37 +678,12 @@ void notFound(AsyncWebServerRequest *request)
         if(request->url().startsWith("/streamhandler"))
         {
             Serial.println("Stream handler started...");
-            String filename = request->url().substring(request->url().indexOf("~/") + 1);
-            if(!filename.startsWith("/")) filename = "/" + filename;
-
-            File file = FS.open(filename, "r");
-            if(!file)
-            {
-                Serial.println("Error: File " + filename + " not found!");
-                webpage = HTML_Header();
-                webpage += "<h3>File [ " + filename + " ] does not exist</h3>";
-                webpage += "<a href='/dir'>[Enter]</a><br><br>";
-                webpage += HTML_Footer();
-                request->send(200, "text/html", webpage);
-                return;
-            }
-
-            Serial.println("Streaming file: " + filename);
-            // Dosya içeriğini seri porta raw (ham) olarak yazdır
-            uint8_t buffer[256];
-            while(file.available())
-            {
-                size_t bytesRead = file.readBytes((char *)buffer, sizeof(buffer));
-                Serial.write(buffer, bytesRead); // Raw baytları seri porta yaz
-            }
-            file.close();
-
-            // İstemciye orijinal akış yanıtını gönder
             String ContentType = getContentType(filename);
             AsyncWebServerResponse *response = request->beginResponse(FS, filename, ContentType);
             request->send(response);
             downloadsize = GetFileSize(filename);
             downloadtime = millis() - start;
+            StreamFilename = filename;
         }
         if(request->url().startsWith("/deletehandler"))
         {
@@ -896,17 +957,6 @@ String EncryptionType(uint8_t encryptionType)
         default:
             return "UNKNOWN";
     }
-}
-
-//#############################################################################################
-bool StartMDNSservice(const char *Name)
-{
-    if(!MDNS.begin(Name))
-    {
-        Serial.println("MDNS Init failed");
-        return false;
-    }
-    return true;
 }
 
 //#############################################################################################
