@@ -38,6 +38,22 @@ typedef struct
     String crc32;
 } fileinfo;
 
+typedef union
+{
+    uint8_t Value;
+    struct
+    {
+        unsigned Burn: 1;
+        unsigned Check: 1;
+        unsigned Vddon: 1;
+        unsigned Beepon: 1;
+        unsigned holtek: 1;
+        unsigned VddTurnOff: 1;
+        unsigned reserved1: 1;
+        unsigned reserved2: 1;
+    };
+} Parameters_t;
+
 String webpage, MessageLine, StreamFilename;
 fileinfo Filenames[MAX_FILES];
 bool StartupErrors = false;
@@ -50,6 +66,7 @@ enum WiFiStates { WF_IDLE, WF_CONNECTING, WF_CONNECTED, WF_FAILED };
 WiFiStates wifiState = WF_IDLE;
 unsigned long lastStateChange = 0;
 int connectAttempts = 0;
+Parameters_t parameters;
 
 void setup()
 {
@@ -60,7 +77,8 @@ void setup()
     lcd.begin(16, 2);
     lcd.configureBacklightPin(3);
     lcd.backlight();
-    lcd.print("Version: 1.0");
+    lcd.print("Version: 2.0");
+    Serial.println("Version: 2.0");
 
     delay(500);
     WiFi.mode(WIFI_STA);
@@ -71,7 +89,6 @@ void setup()
         Serial.println("Error: Unable to initialize SPIFFS!");
         return;
     }
-    Serial.println("SPIFFS initialized.");
 
     // ##################### HOMEPAGE HANDLER ###########################
     server.on("/", HTTP_GET, [](AsyncWebServerRequest * request)
@@ -139,7 +156,7 @@ void setup()
     // ##################### STREAM HANDLER ############################
     server.on("/stream", HTTP_GET, [](AsyncWebServerRequest * request)
     {
-        Serial.println("Streaming file...");
+        //Serial.println("Streaming file...");
         Select_File_For_Function("[STREAM]", "streamhandler");
         request->send(200, "text/html", webpage);
     });
@@ -147,7 +164,7 @@ void setup()
     // ##################### RENAME HANDLER ############################
     server.on("/rename", HTTP_GET, [](AsyncWebServerRequest * request)
     {
-        Serial.println("Renaming file...");
+        //Serial.println("Renaming file...");
         File_Rename();
         request->send(200, "text/html", webpage);
     });
@@ -316,16 +333,52 @@ void handleWiFi()
 
 void streamFileToSerial(String filename)
 {
+    unsigned long file_crc = calculateCRC32(filename);
+
     if(!filename.startsWith("/")) filename = "/" + filename;
 
     File file = FS.open(filename, "r");
+
     if(!file)
     {
         Serial.println("Error: File " + filename + " not found!");
         return;
     }
 
+    int file_size = file.size();
+
     uint8_t buffer[256];
+
+    buffer[0] = 'B';
+    buffer[1] = 'O';
+    buffer[2] = 'O';
+    buffer[3] = 'T';
+    buffer[4] = (file_crc & 0xFF);
+    buffer[5] = ((file_crc >> 8) & 0xFF);
+    buffer[6] = ((file_crc >> 16) & 0xFF);
+    buffer[7] = ((file_crc >> 24) & 0xFF);
+    buffer[8] = (file_size & 0xFF);
+    buffer[9] = ((file_size >> 8) & 0xFF);
+    buffer[10] = ((file_size >> 16) & 0xFF);
+    buffer[11] = ((file_size >> 24) & 0xFF);
+    parameters.Burn = true;
+    parameters.Check = true;
+    parameters.Beepon = true;
+    parameters.Vddon = true;
+    if(filename.endsWith(".MTP"))
+    {
+        parameters.holtek = true;
+    }
+    else
+    {
+        parameters.holtek = false;
+    }
+    parameters.VddTurnOff = true;
+    buffer[12] = parameters.Value;
+    Serial.write(buffer, 13);
+
+    delay(200);
+
     while(file.available())
     {
         size_t bytesRead = file.readBytes((char *)buffer, sizeof(buffer));
@@ -386,7 +439,15 @@ static const uint32_t crc32_table[256] =
 
 unsigned long calculateCRC32(const String &filename)
 {
-    File file = SPIFFS.open("/" + filename, "r");
+    File file;
+    if(!filename.startsWith("/"))
+    {
+        file = SPIFFS.open("/" + filename, "r");
+    }
+    else
+    {
+        file = SPIFFS.open(filename, "r");
+    }
     if(!file)
     {
         return 0;
@@ -677,7 +738,7 @@ void notFound(AsyncWebServerRequest *request)
         }
         if(request->url().startsWith("/streamhandler"))
         {
-            Serial.println("Stream handler started...");
+            //Serial.println("Stream handler started...");
             String ContentType = getContentType(filename);
             AsyncWebServerResponse *response = request->beginResponse(FS, filename, ContentType);
             request->send(response);
