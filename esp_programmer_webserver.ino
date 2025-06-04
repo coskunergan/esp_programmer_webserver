@@ -73,8 +73,8 @@ void setup()
     Serial.begin(115200);
     while(!Serial);
     Serial.println(__FILE__);
-    //Wire.begin(0, 2); //see for pins https://en.wikipedia.org/wiki/NodeMCU
-    Wire.begin(12, 14); //see for pins https://en.wikipedia.org/wiki/NodeMCU
+    Wire.begin(0, 2);     // UNO+WiFi//see for pins https://en.wikipedia.org/wiki/NodeMCU
+    //Wire.begin(12, 14); //NodeMCU kit//see for pins https://en.wikipedia.org/wiki/NodeMCU
     lcd.begin(16, 2);
     lcd.configureBacklightPin(3);
     lcd.backlight();
@@ -242,7 +242,7 @@ void loop()
             }
             else if(checkChecksum(filename))
             {
-                Serial.println("Received filename: " + filename);
+                //Serial.println("Received filename: " + filename);
                 StreamFilename = filename.substring(0, filename.length() - 2);
             }
         }
@@ -386,8 +386,13 @@ void streamFileToSerial(String filename)
 
     if(!file)
     {
-        Serial.println("Error: File " + filename + " not found!");
-        return;
+        filename = convertExtensionToLowerCase(filename);
+        file = FS.open(filename, "r");
+        if(!file)
+        {
+            Serial.println("Error: File " + filename + " not found!");
+            return;
+        }
     }
 
     int file_size = file.size();
@@ -424,12 +429,38 @@ void streamFileToSerial(String filename)
 
     delay(200);
 
+    int count = 64;
+
     while(file.available())
     {
         size_t bytesRead = file.readBytes((char *)buffer, sizeof(buffer));
         Serial.write(buffer, bytesRead);
+        if(--count == 0)
+        {
+            count = 64;
+            delay(2);
+        }
     }
     file.close();
+}
+
+//#############################################################################################
+
+String convertExtensionToLowerCase(String fileName)
+{
+
+    int dotIndex = fileName.lastIndexOf('.');
+
+    if(dotIndex == -1 || dotIndex == fileName.length() - 1)
+    {
+        return fileName;
+    }
+
+    String namePart = fileName.substring(0, dotIndex);
+    String extension = fileName.substring(dotIndex + 1);
+
+    extension.toLowerCase();
+    return namePart + "." + extension;
 }
 
 //#############################################################################################
