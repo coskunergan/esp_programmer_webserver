@@ -232,8 +232,19 @@ void loop()
         filename.trim();
         if(filename.length() > 0)
         {
-            Serial.println("Received filename: " + filename);
-            StreamFilename = filename;
+            if(filename.equalsIgnoreCase("SUCCES"))
+            {
+                StreamFilename = "OK...";
+            }
+            else if(filename.equalsIgnoreCase("ERROR"))
+            {
+                StreamFilename = "ERROR !!!";
+            }
+            else if(checkChecksum(filename))
+            {
+                Serial.println("Received filename: " + filename);
+                StreamFilename = filename.substring(0, filename.length() - 2);
+            }
         }
     }
     if(StreamFilename != "")
@@ -256,9 +267,29 @@ void loop()
 
 //#############################################################################################
 
+bool checkChecksum(String msg)
+{
+    String checksumStr = msg.substring(msg.length() - 2);
+    uint8_t receivedChecksum = strtol(checksumStr.c_str(), NULL, 16);
+    String dataToCheck = msg.substring(0, msg.length() - 2);
+    uint8_t calculatedChecksum = 0;
+    for(unsigned int i = 0; i < dataToCheck.length(); i++)
+    {
+        calculatedChecksum ^= (uint8_t)dataToCheck[i];
+    }
+    calculatedChecksum = calculatedChecksum % 256;
+
+    if(calculatedChecksum == receivedChecksum)
+    {
+        return true;
+    }
+    return false;
+}
+
+//#############################################################################################
+
 void startWiFiConnection()
 {
-
     WiFi.begin(ssid, password);
     wifiState = WF_CONNECTING;
     lastStateChange = millis();
