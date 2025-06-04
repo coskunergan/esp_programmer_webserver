@@ -73,6 +73,7 @@ void setup()
     Serial.begin(115200);
     while(!Serial);
     Serial.println(__FILE__);
+    //Wire.begin(0, 2); //see for pins https://en.wikipedia.org/wiki/NodeMCU
     Wire.begin(12, 14); //see for pins https://en.wikipedia.org/wiki/NodeMCU
     lcd.begin(16, 2);
     lcd.configureBacklightPin(3);
@@ -89,6 +90,8 @@ void setup()
         Serial.println("Error: Unable to initialize SPIFFS!");
         return;
     }
+
+    //SPIFFS.format();
 
     // ##################### HOMEPAGE HANDLER ###########################
     server.on("/", HTTP_GET, [](AsyncWebServerRequest * request)
@@ -235,6 +238,17 @@ void loop()
     }
     if(StreamFilename != "")
     {
+        lcd.setCursor(0, 0);
+        lcd.print("                ");
+        lcd.setCursor(0, 0);
+        if(StreamFilename.startsWith("/"))
+        {
+            lcd.print(StreamFilename.substring(1));
+        }
+        else
+        {
+            lcd.print(StreamFilename);
+        }
         streamFileToSerial(StreamFilename);
         StreamFilename = "";
     }
@@ -522,7 +536,7 @@ void Dir_func()
     }
     else
     {
-        webpage += "<h2>Dosya Bulunamadı</h2>";
+        webpage += "<h2>File not found!</h2>";
     }
     webpage += HTML_Footer();
 }
