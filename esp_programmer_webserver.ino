@@ -17,6 +17,8 @@
 // that's ready configured for I2C. Important Note: this method assumes a PCF8574 running at 100Khz. If otherwise
 // use a custom configuration as you see in many other examples.
 
+// yükleme için bilgisayar açıldıktan sonra uninstal ve install yapılması gerekebiliyor!! (CH34x_Install_Windows_v3_4.EXE) yazılımı ile
+
 // If your backpack is wired RS,RW,EN then use this version
 LiquidCrystalI2C_RS_EN(lcd, 0x27, false)
 //LiquidCrystalI2C_EN_RS(lcd, 0x27, false)
@@ -72,7 +74,7 @@ void setup()
 {
     Serial.begin(115200);
     while(!Serial);
-    Serial.println(__FILE__);
+    //Serial.println(__FILE__);
     Wire.begin(0, 2);     // UNO+WiFi//see for pins https://en.wikipedia.org/wiki/NodeMCU
     //Wire.begin(12, 14); //NodeMCU kit//see for pins https://en.wikipedia.org/wiki/NodeMCU
     lcd.begin(16, 2);
@@ -226,7 +228,24 @@ void setup()
 void loop()
 {
     handleWiFi();
-    if(Serial.available())
+    if(StreamFilename != "")
+    {
+        lcd.setCursor(0, 0);
+        lcd.print("                ");
+        lcd.setCursor(0, 0);
+        if(StreamFilename.startsWith("/"))
+        {
+            lcd.print(StreamFilename.substring(1));
+        }
+        else
+        {
+            lcd.print(StreamFilename);
+        }
+        streamFileToSerial(StreamFilename);
+        StreamFilename = "";
+        Serial.flush();
+    }
+    else if(Serial.available())
     {
         String filename = Serial.readStringUntil('\n');
         filename.trim();
@@ -244,25 +263,10 @@ void loop()
             {
                 //Serial.println("Received filename: " + filename);
                 StreamFilename = filename.substring(0, filename.length() - 2);
+                Serial.flush();
             }
         }
-    }
-    if(StreamFilename != "")
-    {
-        lcd.setCursor(0, 0);
-        lcd.print("                ");
-        lcd.setCursor(0, 0);
-        if(StreamFilename.startsWith("/"))
-        {
-            lcd.print(StreamFilename.substring(1));
-        }
-        else
-        {
-            lcd.print(StreamFilename);
-        }
-        streamFileToSerial(StreamFilename);
-        StreamFilename = "";
-    }
+    }    
 }
 
 //#############################################################################################
@@ -390,14 +394,19 @@ void streamFileToSerial(String filename)
         file = FS.open(filename, "r");
         if(!file)
         {
-            Serial.println("Error: File " + filename + " not found!");
+            //Serial.println("Error: File " + filename + " not found!");
+            delay(500);
+            lcd.setCursor(0, 0);
+            lcd.print("                ");            
+            lcd.setCursor(0, 0);          
+            lcd.print("File Not Found!");  
             return;
         }
     }
 
     int file_size = file.size();
 
-    uint8_t buffer[256];
+    uint8_t buffer[96];
 
     buffer[0] = 'B';
     buffer[1] = 'O';
@@ -427,18 +436,22 @@ void streamFileToSerial(String filename)
     buffer[12] = parameters.Value;
     Serial.write(buffer, 13);
 
-    delay(200);
+    delay(310); // 310ms fix delay for mcu erase and prepare.
 
-    int count = 64;
+    int count = 1;
 
     while(file.available())
     {
-        size_t bytesRead = file.readBytes((char *)buffer, sizeof(buffer));
-        Serial.write(buffer, bytesRead);
+        size_t bytesRead = file.readBytes((char *)buffer, 1);
+        Serial.write(buffer, bytesRead);        
         if(--count == 0)
         {
-            count = 64;
-            delay(2);
+          count = 64;
+          delayMicroseconds(100);
+        }
+        else
+        {
+          delayMicroseconds(40);
         }
     }
     file.close();
@@ -668,7 +681,7 @@ void handleFileUpload(AsyncWebServerRequest *request, const String &filename, si
         String file = filename;
         if(!filename.startsWith("/")) file = "/" + filename;
         request->_tempFile = FS.open(file, "w");
-        if(!request->_tempFile) Serial.println("Error creating file for upload...");
+        if(!request->_tempFile) //Serial.println("Error creating file for upload...");
         start = millis();
     }
     if(request->_tempFile)
@@ -676,7 +689,7 @@ void handleFileUpload(AsyncWebServerRequest *request, const String &filename, si
         if(len)
         {
             request->_tempFile.write(data, len);
-            Serial.println("Transferred: " + String(len) + " Bytes");
+            //Serial.println("Transferred: " + String(len) + " Bytes");
         }
         if(final)
         {
@@ -824,7 +837,7 @@ void notFound(AsyncWebServerRequest *request)
         }
         if(request->url().startsWith("/deletehandler"))
         {
-            Serial.println("Delete handler started...");
+            //Serial.println("Delete handler started...");
             Handle_File_Delete(filename);
             all_crc_clear();
             request->send(200, "text/html", webpage);
