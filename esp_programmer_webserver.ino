@@ -266,7 +266,7 @@ void loop()
                 Serial.flush();
             }
         }
-    }    
+    }
 }
 
 //#############################################################################################
@@ -382,8 +382,8 @@ void handleWiFi()
 
 void streamFileToSerial(String filename)
 {
-	  filename = convertExtensionToLowerCase(filename);
-	
+    filename = convertExtensionToLowerCase(filename);
+
     unsigned long file_crc = calculateCRC32(filename);
 
     if(!filename.startsWith("/")) filename = "/" + filename;
@@ -395,12 +395,12 @@ void streamFileToSerial(String filename)
         //Serial.println("Error: File " + filename + " not found!");
         delay(500);
         lcd.setCursor(0, 0);
-        lcd.print("                ");            
-        lcd.setCursor(0, 0);          
-        lcd.print("File Not Found!");  
+        lcd.print("                ");
+        lcd.setCursor(0, 0);
+        lcd.print("File Not Found!");
         return;
     }
-    
+
     int file_size = file.size();
 
     uint8_t buffer[96];
@@ -433,12 +433,12 @@ void streamFileToSerial(String filename)
     buffer[12] = parameters.Value;
     Serial.write(buffer, 13);
 
-    delay(310);         
+    delay(310);
 
     while(file.available())
     {
         size_t bytesRead = file.readBytes((char *)buffer, 1);
-        Serial.write(buffer, bytesRead);  
+        Serial.write(buffer, bytesRead);
         delayMicroseconds(30);
     }
     file.close();
@@ -669,7 +669,7 @@ void handleFileUpload(AsyncWebServerRequest *request, const String &filename, si
         if(!filename.startsWith("/")) file = "/" + filename;
         request->_tempFile = FS.open(file, "w");
         if(!request->_tempFile) //Serial.println("Error creating file for upload...");
-        start = millis();
+            start = millis();
     }
     if(request->_tempFile)
     {
