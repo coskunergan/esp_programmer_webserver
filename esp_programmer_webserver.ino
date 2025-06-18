@@ -81,20 +81,26 @@ void setup()
     lcd.configureBacklightPin(3);
     lcd.backlight();
     lcd.print("Version: 2.0");
+    Serial.println("Restart");
     Serial.println("Version: 2.0");
 
     delay(500);
+    
     WiFi.mode(WIFI_STA);
     startWiFiConnection();
 
+    //Serial.println("Start Format.");
+    //SPIFFS.format();
+    //Serial.println("End Format.");
+    
     if(!SPIFFS.begin())
     {
         Serial.println("Error: Unable to initialize SPIFFS!");
         return;
     }
 
-    //SPIFFS.format();
-
+    //Serial.println("SPIFFS Ready.");
+    
     // ##################### HOMEPAGE HANDLER ###########################
     server.on("/", HTTP_GET, [](AsyncWebServerRequest * request)
     {
@@ -133,7 +139,7 @@ void setup()
     server.on("/handleupload", HTTP_POST, [](AsyncWebServerRequest * request) {},
     [](AsyncWebServerRequest * request, const String & filename, size_t index, uint8_t *data,
        size_t len, bool final)
-    {
+    {        
         handleFileUpload(request, filename, index, data, len, final);
     });
 
@@ -142,12 +148,12 @@ void setup()
         Serial.println("Processing Format Request of File System...");
         if(request->getParam("format")->value() == "YES")
         {
-            Serial.print("Starting to Format Filing System...");
+            Serial.print("Starting to Format Filing System... ");
             FS.end();
             bool formatted = FS.format();
             if(formatted)
             {
-                Serial.println(" Successful Filing System Format...");
+                Serial.println(" Successful Filing System Format... It will take about 2 minutes. Do not cut off the power.");
             }
             else
             {
@@ -421,7 +427,7 @@ void streamFileToSerial(String filename)
     parameters.Check = true;
     parameters.Beepon = true;
     parameters.Vddon = true;
-    if(filename.endsWith(".MTP"))
+    if(filename.endsWith(".mtp"))
     {
         parameters.holtek = true;
     }
@@ -664,8 +670,8 @@ void handleFileUpload(AsyncWebServerRequest *request, const String &filename, si
 {
     if(!index)
     {
-        String file = filename;
-        if(!filename.startsWith("/")) file = "/" + filename;
+        String file = convertExtensionToLowerCase(filename);
+        if(!filename.startsWith("/")) file = "/" + convertExtensionToLowerCase(filename);
         request->_tempFile = FS.open(file, "w");
         if(!request->_tempFile) //Serial.println("Error creating file for upload...");
             start = millis();
