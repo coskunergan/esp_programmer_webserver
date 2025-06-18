@@ -335,7 +335,7 @@ void handleWiFi()
                 lcd.print("                ");
                 lcd.setCursor(0, 1);
                 lcd.print(WiFi.localIP().toString());
-                Serial.printf("IP Address: %s\n", WiFi.localIP().toString().c_str());
+                //Serial.printf("IP Address: %s\n", WiFi.localIP().toString().c_str());
             }
             else if(millis() - lastStateChange >= connectTimeout)
             {
@@ -437,9 +437,8 @@ void streamFileToSerial(String filename)
 
     while(file.available())
     {
-        size_t bytesRead = file.readBytes((char *)buffer, 1);
+        size_t bytesRead = file.readBytes((char *)buffer, sizeof(buffer));
         Serial.write(buffer, bytesRead);
-        delayMicroseconds(30);
     }
     file.close();
 }
