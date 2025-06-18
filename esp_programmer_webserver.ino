@@ -259,11 +259,17 @@ void loop()
         {
             if(filename.equalsIgnoreCase("SUCCES"))
             {
-                StreamFilename = "OK...";
+                lcd.setCursor(0, 0);
+                lcd.print("                ");
+                lcd.setCursor(0, 0);
+                lcd.print("OK...");
             }
             else if(filename.equalsIgnoreCase("ERROR"))
             {
-                StreamFilename = "ERROR !!!";
+                lcd.setCursor(0, 0);
+                lcd.print("                ");
+                lcd.setCursor(0, 0);
+                lcd.print("ERROR !!!");
             }
             else if(checkChecksum(filename))
             {
