@@ -335,7 +335,7 @@ void handleWiFi()
                 lcd.print("                ");
                 lcd.setCursor(0, 1);
                 lcd.print(WiFi.localIP().toString());
-                //Serial.printf("IP Address: %s\n", WiFi.localIP().toString().c_str());
+                Serial.printf("IP Address: %s\n", WiFi.localIP().toString().c_str());
             }
             else if(millis() - lastStateChange >= connectTimeout)
             {
@@ -382,6 +382,8 @@ void handleWiFi()
 
 void streamFileToSerial(String filename)
 {
+	  filename = convertExtensionToLowerCase(filename);
+	
     unsigned long file_crc = calculateCRC32(filename);
 
     if(!filename.startsWith("/")) filename = "/" + filename;
@@ -390,20 +392,15 @@ void streamFileToSerial(String filename)
 
     if(!file)
     {
-        filename = convertExtensionToLowerCase(filename);
-        file = FS.open(filename, "r");
-        if(!file)
-        {
-            //Serial.println("Error: File " + filename + " not found!");
-            delay(500);
-            lcd.setCursor(0, 0);
-            lcd.print("                ");            
-            lcd.setCursor(0, 0);          
-            lcd.print("File Not Found!");  
-            return;
-        }
+        //Serial.println("Error: File " + filename + " not found!");
+        delay(500);
+        lcd.setCursor(0, 0);
+        lcd.print("                ");            
+        lcd.setCursor(0, 0);          
+        lcd.print("File Not Found!");  
+        return;
     }
-
+    
     int file_size = file.size();
 
     uint8_t buffer[96];
@@ -436,23 +433,13 @@ void streamFileToSerial(String filename)
     buffer[12] = parameters.Value;
     Serial.write(buffer, 13);
 
-    delay(310); // 310ms fix delay for mcu erase and prepare.
-
-    int count = 1;
+    delay(310);         
 
     while(file.available())
     {
         size_t bytesRead = file.readBytes((char *)buffer, 1);
-        Serial.write(buffer, bytesRead);        
-        if(--count == 0)
-        {
-          count = 64;
-          delayMicroseconds(100);
-        }
-        else
-        {
-          delayMicroseconds(40);
-        }
+        Serial.write(buffer, bytesRead);  
+        delayMicroseconds(30);
     }
     file.close();
 }
