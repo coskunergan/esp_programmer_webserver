@@ -85,14 +85,14 @@ void setup()
     Serial.println("Version: 2.0");
 
     delay(500);
-    
+
     WiFi.mode(WIFI_STA);
     startWiFiConnection();
 
     //Serial.println("Start Format.");
     //SPIFFS.format();
     //Serial.println("End Format.");
-    
+
     if(!SPIFFS.begin())
     {
         Serial.println("Error: Unable to initialize SPIFFS!");
@@ -100,7 +100,7 @@ void setup()
     }
 
     //Serial.println("SPIFFS Ready.");
-    
+
     // ##################### HOMEPAGE HANDLER ###########################
     server.on("/", HTTP_GET, [](AsyncWebServerRequest * request)
     {
@@ -139,7 +139,7 @@ void setup()
     server.on("/handleupload", HTTP_POST, [](AsyncWebServerRequest * request) {},
     [](AsyncWebServerRequest * request, const String & filename, size_t index, uint8_t *data,
        size_t len, bool final)
-    {        
+    {
         handleFileUpload(request, filename, index, data, len, final);
     });
 
@@ -439,7 +439,7 @@ void streamFileToSerial(String filename)
     buffer[12] = parameters.Value;
     Serial.write(buffer, 13);
 
-    delay(310);
+    delay(500);
 
     while(file.available())
     {
