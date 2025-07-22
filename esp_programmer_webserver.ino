@@ -89,8 +89,8 @@ void setup()
     WiFi.mode(WIFI_STA);
     startWiFiConnection();
 
-    //Serial.println("Start Format.");
-    //SPIFFS.format();
+    //Serial.println("Start Format."); // yeni bir chip takılırsaönce bu 3 satır açılıp kod atılacak format tamamlanınca satırlar kapatılıp tekrar kod atılacak!!
+    //SPIFFS.format(); //16mbyte(128mbit) için format yaklaşık 110sn sürüyor
     //Serial.println("End Format.");
 
     if(!SPIFFS.begin())
